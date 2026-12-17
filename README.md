@@ -189,3 +189,90 @@ From `D:\FileGuard\fileguard`:
 ```powershell
 ..\.venv\Scripts\python.exe -m pytest -v
 ```
+
+
+---
+
+# FileGuard – Module 3: Flask Backend & SQLite Database System
+
+Module 3 provides the Flask application factory, REST API endpoints, environment-based configuration, and SQLite database layer connecting Module 1 (`monitoring/`) and Module 2 (`integrity/`).
+
+## Module 3 Structure
+
+```text
+config.py                 # Environment-based Flask & security configuration
+database/
+├── __init__.py           # Public DB exports
+├── db.py                 # Thread-safe SQLite connections & parameterized query helpers
+├── init_db.py            # Automatic schema initialization & default user/settings seeding
+└── models.py             # CRUD repositories, SQLiteBaselineStore, & stats aggregations
+app/
+├── __init__.py           # Flask create_app() factory & integrated FileGuardRuntime
+├── routes.py             # Core routes (/, /health, /login, /logout, /me)
+└── api.py                # REST API blueprint (/api/*)
+tests/
+├── test_database.py
+└── test_backend_api.py
+```
+
+## SQLite Database Tables
+
+1. `Users` — user credentials (`Werkzeug` PBKDF2 password hashes), roles (`admin`, `viewer`), active flag, timestamps.
+2. `Monitored_Directories` — authorized directory paths, labels, `recursive` flag, creator FK.
+3. `Monitored_Files` — tracked file paths, sizes, timestamps, `integrity_status`, `current_hash`, directory FK (`ON DELETE CASCADE`).
+4. `File_Baselines` — versioned SHA-256 trusted baselines (`is_current`, `version`, `approved_by`, `notes`), file FK (`ON DELETE CASCADE`).
+5. `Security_Events` — real-time & scheduled security alerts (`severity`, `status`, hashes, `old_path`, `change_type`).
+6. `Audit_Logs` — SHA-256 hash-chained audit trail (`prev_hash`, `record_hash`) for tamper detection.
+7. `Application_Settings` — runtime configuration parameters.
+
+## Environment Configuration (`.env` or Process Env)
+
+- `SECRET_KEY`: Flask session secret key.
+- `DATABASE_PATH`: Path to SQLite database (default `data/fileguard.db`).
+- `ALLOWED_MONITOR_ROOTS`: Semicolon- or comma-separated authorized root directories (default `monitored_workspace`).
+- `VERIFICATION_INTERVAL_SECONDS`: Periodic verification interval in seconds (default `60`).
+- `AUTO_START_MONITORING` / `AUTO_START_SCHEDULER`: `true` or `false` on app startup.
+- `FILEGUARD_ADMIN_USER`, `FILEGUARD_ADMIN_EMAIL`, `FILEGUARD_ADMIN_PASSWORD`: Initial admin bootstrap credentials.
+- `FILEGUARD_VIEWER_USER`, `FILEGUARD_VIEWER_EMAIL`, `FILEGUARD_VIEWER_PASSWORD`: Initial viewer bootstrap credentials.
+
+## REST API Reference (`/api`)
+
+| Method & Path | Role | Description |
+|---|---|---|
+| `POST /login` (`POST /api/auth/login`) | Public | Authenticate user and open session |
+| `POST /logout` (`POST /api/auth/logout`) | Authenticated | Terminate session |
+| `GET /health` | Public | DB connectivity, audit chain, and service status |
+| `GET /api/directories` | Viewer+ | List/search monitored directories |
+| `POST /api/directories` | Admin | Validate & add monitored directory + baseline files |
+| `PATCH /api/directories/<id>` | Admin | Update directory label, recursion, or active flag |
+| `DELETE /api/directories/<id>` | Admin | Remove directory from Watchdog & SQLite |
+| `GET /api/files` | Viewer+ | List/search/filter monitored files (`status`, `directory_id`, `search`) |
+| `GET /api/files/<id>` | Viewer+ | Get single file & baseline version history |
+| `GET /api/events` | Viewer+ | List/filter security events (`severity`, `status`, `event_type`, `search`) |
+| `PATCH /api/events/<id>` | Admin | Acknowledge or resolve security event |
+| `DELETE /api/events/<id>` | Admin | Delete security event |
+| `GET /api/integrity/status` | Viewer+ | Overall integrity summary + watcher/scheduler state |
+| `POST /api/integrity/verify` | Admin | Trigger immediate SHA-256 verification scan |
+| `GET /api/baselines` | Viewer+ | List current or historical baselines |
+| `POST /api/baselines/approve` | Admin | Explicitly approve file's current hash as new baseline |
+| `GET /api/dashboard/stats` | Viewer+ | Aggregated dashboard statistics & recent events |
+| `GET /api/audit-logs` | Viewer+ | Filterable audit logs + chain verification result |
+| `GET /api/audit-logs/verify` | Viewer+ | Verify SHA-256 audit log hash chain |
+| `POST /api/monitoring/start` / `stop` | Admin | Start or stop Watchdog & scheduler |
+| `GET/POST /api/users`, `PATCH /api/users/<id>` | Admin | Manage user accounts and roles |
+| `GET /api/settings`, `PUT /api/settings` | Viewer+ / Admin | Read or update application settings |
+
+## Running the Backend & Full Test Suite (Windows 11)
+
+From `D:\FileGuard\fileguard`:
+
+```powershell
+# Initialize database standalone (optional; create_app initializes automatically)
+..\.venv\Scripts\python.exe -m database.init_db
+
+# Run Flask backend
+..\.venv\Scripts\python.exe -m flask --app "app:create_app()" run --host 127.0.0.1 --port 5000
+
+# Run all Module 1, 2, and 3 tests
+..\.venv\Scripts\python.exe -m pytest -v
+```
