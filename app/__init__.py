@@ -4,18 +4,16 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from functools import wraps
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Dict, Optional
 
-from flask import Flask, g, jsonify, request, session
+from flask import Flask, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from config import Config, build_config
 from database.init_db import init_database
 from database.models import (
     SQLiteBaselineStore,
-    get_user_by_id,
     list_monitored_directories,
     record_monitoring_event,
     record_verification_result,
@@ -27,6 +25,8 @@ from integrity.verification_scheduler import VerificationScheduler
 from monitoring.directory_monitor import DirectoryMonitor, PathValidationError
 from monitoring.event_processor import EventProcessor, EventType, FileEvent
 from monitoring.file_watcher import FileWatcher
+from security.authentication import configure_session_security
+from security.authorization import admin_required, login_required, permission_required, role_required
 
 logger = logging.getLogger(__name__)
 
@@ -61,33 +61,6 @@ class FileGuardRuntime:
 def get_runtime(app: Flask) -> FileGuardRuntime:
     """Retrieve the FileGuardRuntime attached to a Flask application."""
     return app.extensions["fileguard"]
-
-
-def login_required(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Require an authenticated user session for protected endpoints."""
-
-    @wraps(fn)
-    def wrapper(*args: Any, **kwargs: Any) -> Any:
-        if g.get("current_user") is None:
-            return jsonify({"error": "Authentication required."}), 401
-        return fn(*args, **kwargs)
-
-    return wrapper
-
-
-def admin_required(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Require an authenticated administrator session."""
-
-    @wraps(fn)
-    def wrapper(*args: Any, **kwargs: Any) -> Any:
-        user = g.get("current_user")
-        if user is None:
-            return jsonify({"error": "Authentication required."}), 401
-        if str(user.get("role", "")).lower() != "admin":
-            return jsonify({"error": "Administrator privileges required."}), 403
-        return fn(*args, **kwargs)
-
-    return wrapper
 
 
 def _build_runtime(cfg: Config) -> FileGuardRuntime:
@@ -166,29 +139,19 @@ def _build_runtime(cfg: Config) -> FileGuardRuntime:
 def create_app(config_overrides: Optional[Dict[str, Any]] = None) -> Flask:
     """Create and configure the integrated FileGuard Flask application."""
     cfg = build_config(config_overrides)
+    template_dir = Path(__file__).resolve().parent.parent / "templates"
 
-    app = Flask(__name__)
+    app = Flask(__name__, template_folder=str(template_dir))
     app.config["SECRET_KEY"] = cfg.SECRET_KEY
     app.config["TESTING"] = bool(getattr(cfg, "TESTING", False))
     app.config["DEBUG"] = bool(getattr(cfg, "DEBUG", False))
     app.json.sort_keys = cfg.JSON_SORT_KEYS
-    app.config["SESSION_COOKIE_HTTPONLY"] = True
-    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
     runtime = _build_runtime(cfg)
     app.extensions["fileguard"] = runtime
     app.config["DATABASE_PATH"] = str(runtime.db_path)
 
-    @app.before_request
-    def _load_current_user() -> None:
-        user_id = session.get("user_id")
-        if user_id is not None:
-            user = get_user_by_id(runtime.db_path, int(user_id))
-            if user and user.get("is_active"):
-                g.current_user = user
-                return
-            session.pop("user_id", None)
-        g.current_user = None
+    configure_session_security(app, runtime.db_path)
 
     from app.api import api_bp
     from app.routes import routes_bp

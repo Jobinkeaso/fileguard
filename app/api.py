@@ -9,12 +9,11 @@ from typing import Any, Dict
 
 from flask import Blueprint, current_app, g, jsonify, request
 
-from app import admin_required, get_runtime, login_required
+from app import get_runtime
 from app.routes import current_profile, login, logout
 from database.models import (
     add_monitored_directory,
     append_audit_log,
-    create_user,
     delete_security_event,
     get_all_settings,
     get_dashboard_statistics,
@@ -38,6 +37,13 @@ from database.models import (
 from integrity.baseline_manager import ActorContext, AuthorizationError
 from integrity.hash_engine import HashingError
 from monitoring.directory_monitor import PathValidationError
+from security.authentication import create_user_by_admin
+from security.authorization import (
+    PermissionDeniedError,
+    login_required,
+    permission_required,
+)
+from security.permissions import Permission, get_user_permissions
 
 api_bp = Blueprint("api", __name__)
 
@@ -66,13 +72,26 @@ api_bp.add_url_rule("/auth/logout", view_func=logout, methods=["POST"])
 api_bp.add_url_rule("/auth/me", view_func=current_profile, methods=["GET"])
 
 
+@api_bp.get("/auth/permissions")
+@login_required
+def api_auth_permissions():
+    """Return the authenticated user's role and RBAC permission set."""
+    user = g.current_user
+    return jsonify(
+        {
+            "role": user["role"],
+            "permissions": sorted(get_user_permissions(user)),
+        }
+    )
+
+
 # ---------------------------------------------------------------------------
 # Monitored Directories API
 # ---------------------------------------------------------------------------
 
 
 @api_bp.get("/directories")
-@login_required
+@permission_required(Permission.VIEW_DIRECTORIES)
 def api_list_directories():
     """Retrieve monitored directories with optional active/search filters."""
     runtime = get_runtime(current_app)
@@ -88,7 +107,7 @@ def api_list_directories():
 
 
 @api_bp.post("/directories")
-@admin_required
+@permission_required(Permission.ADD_DIRECTORY)
 def api_add_directory():
     """Validate and register an authorized directory for monitoring (Admin only)."""
     payload = request.get_json(silent=True) or {}
@@ -157,7 +176,7 @@ def api_add_directory():
 
 
 @api_bp.patch("/directories/<int:directory_id>")
-@admin_required
+@permission_required(Permission.ADD_DIRECTORY)
 def api_update_directory(directory_id: int):
     """Update monitored directory metadata or active status (Admin only)."""
     runtime = get_runtime(current_app)
@@ -204,7 +223,7 @@ def api_update_directory(directory_id: int):
 
 
 @api_bp.delete("/directories/<int:directory_id>")
-@admin_required
+@permission_required(Permission.REMOVE_DIRECTORY)
 def api_remove_directory(directory_id: int):
     """Remove a monitored directory from Watchdog and SQLite (Admin only)."""
     runtime = get_runtime(current_app)
@@ -237,7 +256,7 @@ def api_remove_directory(directory_id: int):
 
 
 @api_bp.get("/files")
-@login_required
+@permission_required(Permission.VIEW_MONITORED_FILES)
 def api_list_files():
     """Retrieve monitored files with status, directory, and search filtering."""
     runtime = get_runtime(current_app)
@@ -263,7 +282,7 @@ def api_list_files():
 
 
 @api_bp.get("/files/<int:file_id>")
-@login_required
+@permission_required(Permission.VIEW_MONITORED_FILES)
 def api_get_file(file_id: int):
     """Retrieve details for a single monitored file including baseline history."""
     runtime = get_runtime(current_app)
@@ -283,7 +302,7 @@ def api_get_file(file_id: int):
 
 
 @api_bp.get("/events")
-@login_required
+@permission_required(Permission.VIEW_SECURITY_ALERTS)
 def api_list_events():
     """Retrieve security events filtered by severity, status, event_type, and search."""
     runtime = get_runtime(current_app)
@@ -306,7 +325,7 @@ def api_list_events():
 
 
 @api_bp.get("/events/<int:event_id>")
-@login_required
+@permission_required(Permission.VIEW_SECURITY_ALERTS)
 def api_get_event(event_id: int):
     """Retrieve a single security event by ID."""
     runtime = get_runtime(current_app)
@@ -317,7 +336,7 @@ def api_get_event(event_id: int):
 
 
 @api_bp.patch("/events/<int:event_id>")
-@admin_required
+@permission_required(Permission.MANAGE_ALERTS)
 def api_update_event(event_id: int):
     """Acknowledge or resolve a security event (Admin only)."""
     payload = request.get_json(silent=True) or {}
@@ -354,7 +373,7 @@ def api_update_event(event_id: int):
 
 
 @api_bp.delete("/events/<int:event_id>")
-@admin_required
+@permission_required(Permission.MANAGE_ALERTS)
 def api_delete_event(event_id: int):
     """Delete an authorized security event record (Admin only)."""
     runtime = get_runtime(current_app)
@@ -381,7 +400,7 @@ def api_delete_event(event_id: int):
 
 
 @api_bp.get("/integrity/status")
-@login_required
+@permission_required(Permission.VIEW_INTEGRITY_STATUS)
 def api_integrity_status():
     """Retrieve overall integrity summary plus monitoring and scheduler status."""
     runtime = get_runtime(current_app)
@@ -392,7 +411,7 @@ def api_integrity_status():
 
 
 @api_bp.post("/integrity/verify")
-@admin_required
+@permission_required(Permission.RUN_VERIFICATION)
 def api_run_verification():
     """Trigger an immediate SHA-256 verification scan across all monitored targets (Admin only)."""
     runtime = get_runtime(current_app)
@@ -428,7 +447,7 @@ def api_run_verification():
 
 
 @api_bp.get("/baselines")
-@login_required
+@permission_required(Permission.VIEW_INTEGRITY_STATUS)
 def api_list_baselines():
     """List current or historical trusted SHA-256 baselines."""
     runtime = get_runtime(current_app)
@@ -450,7 +469,7 @@ def api_list_baselines():
 
 
 @api_bp.post("/baselines/approve")
-@admin_required
+@permission_required(Permission.APPROVE_BASELINES)
 def api_approve_baseline():
     """Explicitly approve a file's current state as its new trusted baseline (Admin only)."""
     payload = request.get_json(silent=True) or {}
@@ -505,7 +524,7 @@ def api_approve_baseline():
 
 
 @api_bp.get("/dashboard/stats")
-@login_required
+@permission_required(Permission.VIEW_DASHBOARD)
 def api_dashboard_stats():
     """Retrieve aggregated dashboard statistics, monitoring state, and audit status."""
     runtime = get_runtime(current_app)
@@ -522,7 +541,7 @@ def api_dashboard_stats():
 
 
 @api_bp.get("/audit-logs")
-@login_required
+@permission_required(Permission.VIEW_ACTIVITY_LOGS)
 def api_list_audit_logs():
     """Retrieve hash-chained audit logs with search/action/actor filters."""
     runtime = get_runtime(current_app)
@@ -545,7 +564,7 @@ def api_list_audit_logs():
 
 
 @api_bp.get("/audit-logs/verify")
-@login_required
+@permission_required(Permission.VIEW_ACTIVITY_LOGS)
 def api_verify_audit_logs():
     """Verify the SHA-256 hash chain across all Audit_Logs records."""
     runtime = get_runtime(current_app)
@@ -558,7 +577,7 @@ def api_verify_audit_logs():
 
 
 @api_bp.get("/monitoring/status")
-@login_required
+@permission_required(Permission.VIEW_INTEGRITY_STATUS)
 def api_monitoring_status():
     runtime = get_runtime(current_app)
     return jsonify(
@@ -570,7 +589,7 @@ def api_monitoring_status():
 
 
 @api_bp.post("/monitoring/start")
-@admin_required
+@permission_required(Permission.CONTROL_MONITORING)
 def api_monitoring_start():
     runtime = get_runtime(current_app)
     started = runtime.file_watcher.start()
@@ -590,7 +609,7 @@ def api_monitoring_start():
 
 
 @api_bp.post("/monitoring/stop")
-@admin_required
+@permission_required(Permission.CONTROL_MONITORING)
 def api_monitoring_stop():
     runtime = get_runtime(current_app)
     runtime.verification_scheduler.stop()
@@ -615,7 +634,7 @@ def api_monitoring_stop():
 
 
 @api_bp.get("/users")
-@admin_required
+@permission_required(Permission.MANAGE_USERS)
 def api_list_users():
     runtime = get_runtime(current_app)
     users = list_users(
@@ -627,39 +646,33 @@ def api_list_users():
 
 
 @api_bp.post("/users")
-@admin_required
+@permission_required(Permission.MANAGE_USERS)
 def api_create_user():
     payload = request.get_json(silent=True) or {}
     runtime = get_runtime(current_app)
+    actor = g.current_user
     try:
-        created = create_user(
+        created = create_user_by_admin(
             db_path=runtime.db_path,
+            actor=actor,
             username=str(payload.get("username", "")),
             email=str(payload.get("email", "")),
             password=str(payload.get("password", "")),
             role=str(payload.get("role", "viewer")),
+            ip_address=request.remote_addr or "",
         )
+    except PermissionDeniedError as exc:
+        return jsonify({"error": str(exc)}), 403
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     except sqlite3.IntegrityError:
         return jsonify({"error": "Username or email already exists."}), 409
 
-    actor = g.current_user
-    append_audit_log(
-        db_path=runtime.db_path,
-        actor_id=actor["id"],
-        actor_username=actor["username"],
-        action="user_created",
-        target_type="user",
-        target_id=created["id"],
-        details=f"Created user '{created['username']}' ({created['role']}).",
-        ip_address=request.remote_addr or "",
-    )
     return jsonify({"user": created}), 201
 
 
 @api_bp.patch("/users/<int:user_id>")
-@admin_required
+@permission_required(Permission.MANAGE_USERS)
 def api_update_user(user_id: int):
     payload = request.get_json(silent=True) or {}
     runtime = get_runtime(current_app)
@@ -692,14 +705,14 @@ def api_update_user(user_id: int):
 
 
 @api_bp.get("/settings")
-@login_required
+@permission_required(Permission.VIEW_DASHBOARD)
 def api_get_settings():
     runtime = get_runtime(current_app)
     return jsonify({"settings": get_all_settings(runtime.db_path)})
 
 
 @api_bp.put("/settings")
-@admin_required
+@permission_required(Permission.CHANGE_SETTINGS)
 def api_update_settings():
     payload = request.get_json(silent=True) or {}
     if not isinstance(payload, dict) or not payload:

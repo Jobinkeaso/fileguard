@@ -1,0 +1,83 @@
+"""FileGuard Module 4: Authentication & Role-Based Access Control (RBAC)."""
+
+from __future__ import annotations
+
+from security.authentication import (
+    AuthenticationError,
+    authenticate_user,
+    clear_user_session,
+    configure_session_security,
+    create_user_by_admin,
+    establish_user_session,
+    get_csrf_token,
+    is_safe_redirect_url,
+    load_authenticated_user,
+    validate_csrf_token,
+    validate_login_input,
+)
+from security.authorization import (
+    PermissionDeniedError,
+    admin_required,
+    can_access,
+    login_required,
+    permission_required,
+    permissions_required,
+    require_permission,
+    role_required,
+)
+from security.password_manager import (
+    PasswordValidationError,
+    hash_password,
+    validate_password_strength,
+    verify_password,
+)
+from security.permissions import (
+    ADMIN_ONLY_PERMISSIONS,
+    ADMIN_PERMISSIONS,
+    ROLE_PERMISSIONS,
+    VIEWER_PERMISSIONS,
+    Permission,
+    Role,
+    get_role_permissions,
+    get_user_permissions,
+    has_all_permissions,
+    has_permission,
+    normalize_role,
+)
+
+__all__ = [
+    "ADMIN_ONLY_PERMISSIONS",
+    "ADMIN_PERMISSIONS",
+    "AuthenticationError",
+    "PasswordValidationError",
+    "Permission",
+    "PermissionDeniedError",
+    "ROLE_PERMISSIONS",
+    "Role",
+    "VIEWER_PERMISSIONS",
+    "admin_required",
+    "authenticate_user",
+    "can_access",
+    "clear_user_session",
+    "configure_session_security",
+    "create_user_by_admin",
+    "establish_user_session",
+    "get_csrf_token",
+    "get_role_permissions",
+    "get_user_permissions",
+    "has_all_permissions",
+    "has_permission",
+    "hash_password",
+    "is_safe_redirect_url",
+    "load_authenticated_user",
+    "login_required",
+    "normalize_role",
+    "permission_required",
+    "permissions_required",
+    "require_permission",
+    "role_required",
+    "validate_csrf_token",
+    "validate_login_input",
+    "validate_password_strength",
+    "verify_password",
+]

@@ -276,3 +276,40 @@ From `D:\FileGuard\fileguard`:
 # Run all Module 1, 2, and 3 tests
 ..\.venv\Scripts\python.exe -m pytest -v
 ```
+
+
+---
+
+# FileGuard – Module 4: Authentication & Role-Based Access Control (RBAC)
+
+Module 4 provides secure password hashing, session hardening, CSRF-protected login UI, and granular Admin/Viewer RBAC decorators integrated with Member 3's `Users` table and Flask application.
+
+## Module 4 Structure
+
+```text
+security/
+├── __init__.py           # Public exports for Member 3 & Member 6
+├── password_manager.py   # Salted password hashing & password strength policy
+├── permissions.py        # Admin/Viewer Role & Permission matrix + helpers
+├── authorization.py      # @login_required, @admin_required, @role_required, @permission_required
+└── authentication.py     # Session security, CSRF tokens, login validation, admin user creation
+templates/
+└── auth/
+    └── login.html        # Dark-themed Bootstrap 5 login page with CSRF & password toggle
+tests/
+└── test_security_auth_rbac.py
+```
+
+## Role Permissions Summary
+
+- **Admin (`admin`)**: Full monitoring & administrative control (`add_directory`, `remove_directory`, `manage_users`, `approve_baselines`, `change_settings`, `generate_reports`, `manage_alerts`, `control_monitoring`, `run_verification`, plus all Viewer read permissions).
+- **Viewer (`viewer`)**: Read-only monitoring & report access (`view_dashboard`, `view_monitored_files`, `view_directories`, `view_integrity_status`, `view_security_alerts`, `view_activity_logs`, `download_reports`). Blocked with HTTP `403` on all configuration, user management, and baseline approval endpoints.
+
+## Reusable Integration Helpers (Member 6)
+
+- Route decorators: `@login_required`, `@admin_required`, `@role_required(...)`, `@permission_required(Permission.VIEW_DASHBOARD)`
+- Template helpers injected automatically: `current_user`, `can_access(Permission.ADD_DIRECTORY)`, `has_permission(...)`, `csrf_token()`, `Role`, `Permission`.
+- Testing command from `D:\FileGuard\fileguard`:
+  ```powershell
+  ..\.venv\Scripts\python.exe -m pytest -v
+  ```

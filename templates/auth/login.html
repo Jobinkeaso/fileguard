@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In | FileGuard – File Integrity Monitoring</title>
+  <link
+    href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+    rel="stylesheet"
+    integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
+    crossorigin="anonymous"
+  />
+  <style>
+    :root {
+      --fg-bg: #070d18;
+      --fg-surface: #0f172a;
+      --fg-border: #1e293b;
+      --fg-accent: #38bdf8;
+      --fg-accent-glow: rgba(56, 189, 248, 0.16);
+    }
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.12), transparent 45%),
+        radial-gradient(circle at 80% 80%, rgba(16, 185, 129, 0.10), transparent 45%),
+        var(--fg-bg);
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 430px;
+      background: var(--fg-surface);
+      border: 1px solid var(--fg-border);
+      border-radius: 1rem;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.55);
+    }
+    .brand-badge {
+      width: 52px;
+      height: 52px;
+      border-radius: 0.85rem;
+      background: var(--fg-accent-glow);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: var(--fg-accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .form-control {
+      background-color: #0b1220;
+      border-color: #263449;
+      color: #f8fafc;
+    }
+    .form-control:focus {
+      background-color: #0b1220;
+      border-color: var(--fg-accent);
+      box-shadow: 0 0 0 0.2rem var(--fg-accent-glow);
+      color: #f8fafc;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #0284c7, #0ea5e9);
+      border: none;
+      font-weight: 600;
+    }
+    .btn-primary:hover {
+      background: linear-gradient(135deg, #0369a1, #0284c7);
+    }
+  </style>
+</head>
+<body>
+  <main class="container px-3">
+    <div class="login-card mx-auto p-4 p-md-5">
+      <div class="text-center mb-4">
+        <div class="brand-badge mb-3" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" fill="currentColor" viewBox="0 0 16 16">
+            <path d="M5.338 1.59a61 61 0 0 0-2.837.856.48.48 0 0 0-.328.39c-.554 4.157.726 7.19 2.253 9.188a10.7 10.7 0 0 0 2.287 2.233c.346.244.652.42.893.533q.18.085.293.118a1 1 0 0 0 .101.025 1 1 0 0 0 .1-.025q.114-.034.294-.118c.24-.113.547-.29.893-.533a10.7 10.7 0 0 0 2.287-2.233c1.527-1.997 2.807-5.031 2.253-9.188a.48.48 0 0 0-.328-.39c-.651-.213-1.75-.56-2.837-.855C9.552 1.29 8.531 1.067 8 1.067c-.53 0-1.552.223-2.662.524zM8 5a1.5 1.5 0 0 1 .75 2.798l.453 2.02A.5.5 0 0 1 8.716 10.5H7.284a.5.5 0 0 1-.487-.682l.453-2.02A1.5 1.5 0 0 1 8 5"/>
+          </svg>
+        </div>
+        <h1 class="h4 fw-bold mb-1">FileGuard FIM</h1>
+        <p class="text-secondary small mb-0">
+          File Integrity Monitoring &amp; Security Console
+        </p>
+      </div>
+
+      {% if error %}
+      <div class="alert alert-danger py-2 small" role="alert">
+        {{ error }}
+      </div>
+      {% endif %}
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, message in messages %}
+          <div class="alert alert-{{ 'danger' if category == 'error' else category }} py-2 small" role="alert">
+            {{ message }}
+          </div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+
+      <form method="post" action="{{ url_for('routes.login') }}" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        {% if next_url %}
+        <input type="hidden" name="next" value="{{ next_url }}" />
+        {% endif %}
+
+        <div class="mb-3">
+          <label for="username" class="form-label small fw-semibold text-light">Username</label>
+          <input
+            type="text"
+            class="form-control"
+            id="username"
+            name="username"
+            value="{{ username or '' }}"
+            autocomplete="username"
+            placeholder="Enter username"
+            maxlength="64"
+            required
+            autofocus
+          />
+        </div>
+
+        <div class="mb-4">
+          <label for="password" class="form-label small fw-semibold text-light">Password</label>
+          <div class="input-group">
+            <input
+              type="password"
+              class="form-control"
+              id="password"
+              name="password"
+              autocomplete="current-password"
+              placeholder="Enter password"
+              maxlength="128"
+              required
+            />
+            <button
+              class="btn btn-outline-secondary"
+              type="button"
+              id="togglePassword"
+              aria-label="Show or hide password"
+            >
+              Show
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary w-100 py-2">
+          Sign In to FileGuard
+        </button>
+      </form>
+
+      <div class="mt-4 pt-3 border-top border-secondary-subtle text-center">
+        <span class="text-secondary small">
+          Authorized personnel only. All login attempts are audit-logged.
+        </span>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const btn = document.getElementById("togglePassword");
+      const pwd = document.getElementById("password");
+      if (!btn || !pwd) return;
+      btn.addEventListener("click", function () {
+        const isHidden = pwd.type === "password";
+        pwd.type = isHidden ? "text" : "password";
+        btn.textContent = isHidden ? "Hide" : "Show";
+      });
+    })();
+  </script>
+</body>
+</html>
