@@ -94,3 +94,98 @@ Run a quick interactive test session in PowerShell from `D:\FileGuard`:
    ```powershell
    Remove-Item -Recurse -Force sample_watch_test
    ```
+
+
+---
+
+# FileGuard – Module 2: SHA-256 Hashing & Integrity Verification Engine
+
+Module 2 provides cryptographic SHA-256 hashing, trusted baseline lifecycle management, periodic and real-time integrity verification, and strict administrator-only baseline approval.
+
+## Module 2 Package Structure
+
+```text
+integrity/
+├── __init__.py                # Public exports and package logger configuration
+├── hash_engine.py             # Streaming SHA-256 hashing (64 KiB chunks) & path safety
+├── baseline_manager.py        # Admin-only baseline generation, approval, & version history
+├── integrity_checker.py       # Single/batch verification & Member 1 FileEvent integration
+└── verification_scheduler.py  # Periodic background SHA-256 verification scheduler
+tests/
+├── test_hash_engine.py
+├── test_baseline_manager.py
+├── test_integrity_checker.py
+└── test_verification_scheduler.py
+```
+
+## Module 2 Integration Contract (Members 1 & 3)
+
+- **Accepts monitored targets & real-time events from Member 1**:
+  - `BaselineManager.initialize_from_directory_monitor(monitor, actor)`
+  - `IntegrityChecker.verify_all(directory_monitor=monitor)` or `monitored_paths=[...]`
+  - `watcher.subscribe(checker.handle_monitoring_event)`
+- **Integrates with Member 3's Database Layer**:
+  - Implement `BaselineDatabaseInterface` or pass Member 3's DB functions to `CallbackBaselineStore(...)`, and optionally pass `persist_result_fn` to `IntegrityChecker(...)`.
+- **Returns standardized `VerificationResult` records** whose `.to_dict()` matches:
+
+```json
+{
+  "file_path": "D:\\FileGuard\\fileguard\\sample_watch_test\\app_settings.json",
+  "original_hash": "a3f1c0...9e4b",
+  "current_hash": "7c9d22...110a",
+  "integrity_status": "violation",
+  "verification_time": "2026-12-17T06:15:00.123456Z",
+  "change_type": "modified"
+}
+```
+
+### Status & Change Type Values
+- `integrity_status`: `verified`, `violation`, `missing`, `unbaselined`, `access_error`
+- `change_type`: `none`, `modified`, `missing`, `created`, `renamed`, `moved`, `access_error`
+
+### Sample Verification Results (Batch Scan)
+
+```json
+[
+  {
+    "file_path": "D:\\FileGuard\\sample\\clean.txt",
+    "original_hash": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+    "current_hash": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+    "integrity_status": "verified",
+    "verification_time": "2026-12-17T06:18:10.441200Z",
+    "change_type": "none"
+  },
+  {
+    "file_path": "D:\\FileGuard\\sample\\modified.txt",
+    "original_hash": "0682c5f2076f099c34cfdd15a9e063849ed437a49677e6fcc5b4198c76575be5",
+    "current_hash": "7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069",
+    "integrity_status": "violation",
+    "verification_time": "2026-12-17T06:18:10.442100Z",
+    "change_type": "modified"
+  },
+  {
+    "file_path": "D:\\FileGuard\\sample\\deleted.txt",
+    "original_hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "current_hash": null,
+    "integrity_status": "missing",
+    "verification_time": "2026-12-17T06:18:10.443000Z",
+    "change_type": "missing"
+  },
+  {
+    "file_path": "D:\\FileGuard\\sample\\rogue.ps1",
+    "original_hash": null,
+    "current_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "integrity_status": "unbaselined",
+    "verification_time": "2026-12-17T06:18:10.444000Z",
+    "change_type": "created"
+  }
+]
+```
+
+## Running Module 1 & Module 2 Tests (Windows 11 PowerShell)
+
+From `D:\FileGuard\fileguard`:
+
+```powershell
+..\.venv\Scripts\python.exe -m pytest -v
+```
