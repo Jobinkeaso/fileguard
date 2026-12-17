@@ -313,3 +313,78 @@ tests/
   ```powershell
   ..\.venv\Scripts\python.exe -m pytest -v
   ```
+
+
+---
+
+# FileGuard – Module 5: Security Alerts, Audit Hash-Chain & SMTP Notifications
+
+Module 5 provides severity-classified security alerting, tamper-evident SHA-256 hash-chained audit logging, and environment-configured SMTP email notifications for Critical alerts.
+
+## Module 5 Structure
+
+```text
+alerts/
+├── __init__.py
+├── severity.py           # Critical/High/Medium/Low classification & SeverityRules
+├── alert_manager.py      # Alert generation, RBAC acknowledgement, & email routing
+└── alert_history.py      # Search, filtering, & summary aggregations
+audit/
+├── __init__.py
+├── hash_chain.py         # SHA-256 chain computation primitives
+├── audit_logger.py       # Activity logger (login, directories, baselines, users, settings)
+└── audit_verifier.py     # Hash-chain verification & tamper detection
+notifications/
+├── __init__.py
+├── email_templates.py    # Plaintext & HTML alert notification templates
+└── email_service.py      # Env-based SMTPConfig & EmailNotificationService
+tests/
+└── test_alerts_audit_notifications.py
+.env.example
+```
+
+## Sample Security Alert Example
+
+```json
+{
+  "id": 14,
+  "event_id": "d290f1ee-6c54-4b01-90e6-d701748f0851",
+  "event_type": "integrity_violation",
+  "severity": "Critical",
+  "file_name": "app_settings.json",
+  "file_path": "D:\\FileGuard\\fileguard\\monitored_workspace\\app_settings.json",
+  "old_path": null,
+  "original_hash": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+  "current_hash": "7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069",
+  "file_size": 128,
+  "integrity_status": "violation",
+  "change_type": "modified",
+  "details": "SHA-256 mismatch: baseline 2c26b46b68ffc68f... != current 7f83b1657ff1fc53...",
+  "status": "open",
+  "created_at": "2026-12-17T07:31:00.123456Z"
+}
+```
+
+## Hash-Chained Audit Logging Security Note
+
+Each `Audit_Logs` record links to the previous record's SHA-256 hash (`prev_hash` -> `record_hash`), allowing `AuditVerifier.verify()` (`GET /api/audit-logs/verify`) to detect altered fields, forged hashes, or deleted rows. **Limitation:** hash chaining makes tampering detectable, but it does not prevent an administrator with full direct SQLite database access from rewriting all subsequent rows and recomputing the entire chain unless chain checkpoints are anchored externally.
+
+## SMTP Email Configuration (`.env` / Environment Variables)
+
+```env
+SMTP_ENABLED=true
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USE_TLS=true
+SMTP_USERNAME=your-account@example.com
+SMTP_PASSWORD=your-app-password
+SMTP_FROM=fileguard-alerts@example.com
+SMTP_TO=soc-team@example.com
+SMTP_MIN_SEVERITY=Critical
+```
+
+Test SMTP connectivity via API (`POST /api/notifications/test`, Admin only) or run all Module 1–5 tests from `D:\FileGuard\fileguard`:
+
+```powershell
+..\.venv\Scripts\python.exe -m pytest -v
+```

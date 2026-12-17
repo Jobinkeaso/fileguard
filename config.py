@@ -107,6 +107,23 @@ class Config:
         "FILEGUARD_VIEWER_PASSWORD", "FileGuard!Viewer2026"
     )
 
+    # SMTP Alert Notification Settings (credentials strictly via environment variables)
+    SMTP_ENABLED: bool = _parse_bool(os.environ.get("SMTP_ENABLED"), False)
+    SMTP_HOST: str = os.environ.get("SMTP_HOST", "").strip()
+    SMTP_PORT: int = _parse_int(os.environ.get("SMTP_PORT"), 587, minimum=1)
+    SMTP_USE_TLS: bool = _parse_bool(os.environ.get("SMTP_USE_TLS"), True)
+    SMTP_USE_SSL: bool = _parse_bool(os.environ.get("SMTP_USE_SSL"), False)
+    SMTP_USERNAME: str = os.environ.get("SMTP_USERNAME", "").strip()
+    SMTP_PASSWORD: str = os.environ.get("SMTP_PASSWORD", "")
+    SMTP_FROM: str = os.environ.get("SMTP_FROM", "fileguard-alerts@localhost").strip()
+    SMTP_TO: str = os.environ.get("SMTP_TO", "").strip()
+    SMTP_MIN_SEVERITY: str = (
+        os.environ.get("SMTP_MIN_SEVERITY", "Critical").strip() or "Critical"
+    )
+    SMTP_TIMEOUT_SECONDS: int = _parse_int(
+        os.environ.get("SMTP_TIMEOUT_SECONDS"), 15, minimum=1
+    )
+
 
 def build_config(overrides: Optional[Dict[str, Any]] = None) -> Config:
     """Create a fresh Config instance optionally merged with overrides."""

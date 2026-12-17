@@ -10,13 +10,13 @@ from typing import Any, Dict, Optional
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import HTTPException
 
+from alerts import AlertHistoryService, AlertManager
+from audit import AuditLogger, AuditVerifier
 from config import Config, build_config
 from database.init_db import init_database
 from database.models import (
     SQLiteBaselineStore,
     list_monitored_directories,
-    record_monitoring_event,
-    record_verification_result,
 )
 from integrity.baseline_manager import BaselineManager
 from integrity.hash_engine import HashEngine
@@ -25,6 +25,7 @@ from integrity.verification_scheduler import VerificationScheduler
 from monitoring.directory_monitor import DirectoryMonitor, PathValidationError
 from monitoring.event_processor import EventProcessor, EventType, FileEvent
 from monitoring.file_watcher import FileWatcher
+from notifications import EmailNotificationService, SMTPConfig
 from security.authentication import configure_session_security
 from security.authorization import admin_required, login_required, permission_required, role_required
 
@@ -33,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class FileGuardRuntime:
-    """Holds initialized Module 1, 2, and 3 components attached to the Flask app."""
+    """Holds initialized Module 1–5 components attached to the Flask app."""
 
     db_path: Path
     config: Config
@@ -45,6 +46,11 @@ class FileGuardRuntime:
     event_processor: EventProcessor
     file_watcher: FileWatcher
     verification_scheduler: VerificationScheduler
+    email_service: EmailNotificationService
+    alert_manager: AlertManager
+    alert_history: AlertHistoryService
+    audit_logger: AuditLogger
+    audit_verifier: AuditVerifier
 
     def shutdown(self) -> None:
         """Stop background monitoring and scheduler threads gracefully."""
@@ -66,6 +72,27 @@ def get_runtime(app: Flask) -> FileGuardRuntime:
 def _build_runtime(cfg: Config) -> FileGuardRuntime:
     db_path = init_database(cfg.DATABASE_PATH, config=cfg)
 
+    smtp_cfg = SMTPConfig(
+        enabled=cfg.SMTP_ENABLED,
+        host=cfg.SMTP_HOST,
+        port=cfg.SMTP_PORT,
+        use_tls=cfg.SMTP_USE_TLS,
+        use_ssl=cfg.SMTP_USE_SSL,
+        username=cfg.SMTP_USERNAME,
+        password=cfg.SMTP_PASSWORD,
+        sender=cfg.SMTP_FROM,
+        recipients=tuple(
+            r.strip() for r in str(cfg.SMTP_TO).split(",") if r.strip()
+        ),
+        min_severity=cfg.SMTP_MIN_SEVERITY,
+        timeout_seconds=cfg.SMTP_TIMEOUT_SECONDS,
+    )
+    email_service = EmailNotificationService(config=smtp_cfg)
+    alert_manager = AlertManager(db_path=db_path, email_service=email_service)
+    alert_history = AlertHistoryService(db_path=db_path)
+    audit_logger = AuditLogger(db_path=db_path)
+    audit_verifier = AuditVerifier(db_path=db_path)
+
     baseline_store = SQLiteBaselineStore(db_path)
     hash_engine = HashEngine(allowed_roots=cfg.ALLOWED_MONITOR_ROOTS)
     baseline_manager = BaselineManager(store=baseline_store, hash_engine=hash_engine)
@@ -73,7 +100,7 @@ def _build_runtime(cfg: Config) -> FileGuardRuntime:
     integrity_checker = IntegrityChecker(
         baseline_manager=baseline_manager,
         hash_engine=hash_engine,
-        persist_result_fn=lambda result: record_verification_result(db_path, result),
+        persist_result_fn=alert_manager.handle_verification_result,
     )
 
     directory_monitor = DirectoryMonitor(allowed_roots=cfg.ALLOWED_MONITOR_ROOTS)
@@ -105,7 +132,7 @@ def _build_runtime(cfg: Config) -> FileGuardRuntime:
             EventType.SERVICE_STOPPED,
             EventType.SERVICE_INTERRUPTED,
         ):
-            record_monitoring_event(db_path, event)
+            alert_manager.handle_monitoring_event(event)
             return
         integrity_checker.handle_monitoring_event(event)
 
@@ -133,6 +160,11 @@ def _build_runtime(cfg: Config) -> FileGuardRuntime:
         event_processor=event_processor,
         file_watcher=file_watcher,
         verification_scheduler=verification_scheduler,
+        email_service=email_service,
+        alert_manager=alert_manager,
+        alert_history=alert_history,
+        audit_logger=audit_logger,
+        audit_verifier=audit_verifier,
     )
 
 

@@ -324,6 +324,14 @@ def api_list_events():
     return jsonify({"events": events, "count": len(events)})
 
 
+@api_bp.get("/events/summary")
+@permission_required(Permission.VIEW_SECURITY_ALERTS)
+def api_events_summary():
+    """Return alert severity/status summary counts for Member 6 dashboard."""
+    runtime = get_runtime(current_app)
+    return jsonify(runtime.alert_history.get_alert_summary(actor=g.current_user))
+
+
 @api_bp.get("/events/<int:event_id>")
 @permission_required(Permission.VIEW_SECURITY_ALERTS)
 def api_get_event(event_id: int):
@@ -498,6 +506,13 @@ def api_approve_baseline():
             notes=notes,
         )
     except AuthorizationError as exc:
+        runtime.alert_manager.record_unauthorized_baseline_attempt(
+            actor_username=user.get("username", "unknown"),
+            file_path=raw_path,
+            details=str(exc),
+            actor_id=user.get("id"),
+            ip_address=request.remote_addr or "",
+        )
         return jsonify({"error": str(exc)}), 403
     except (PathValidationError, HashingError) as exc:
         return jsonify({"error": str(exc)}), 400
@@ -568,7 +583,29 @@ def api_list_audit_logs():
 def api_verify_audit_logs():
     """Verify the SHA-256 hash chain across all Audit_Logs records."""
     runtime = get_runtime(current_app)
-    return jsonify(verify_audit_chain(runtime.db_path))
+    return jsonify(runtime.audit_verifier.verify().to_dict())
+
+
+@api_bp.post("/notifications/test")
+@permission_required(Permission.CHANGE_SETTINGS)
+def api_test_notifications():
+    """Send a test SMTP alert email using environment-configured credentials (Admin only)."""
+    payload = request.get_json(silent=True) or {}
+    recipient = payload.get("recipient")
+    recipients = [str(recipient).strip()] if recipient else None
+    runtime = get_runtime(current_app)
+    result = runtime.email_service.send_test_notification(recipient_override=recipients)
+    status_code = 200 if result.sent else 400
+    return (
+        jsonify(
+            {
+                "sent": result.sent,
+                "status": result.status,
+                "error": result.error,
+            }
+        ),
+        status_code,
+    )
 
 
 # ---------------------------------------------------------------------------

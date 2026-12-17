@@ -84,7 +84,8 @@ CREATE TABLE IF NOT EXISTS Security_Events (
             'service_started',
             'service_stopped',
             'service_interrupted',
-            'integrity_violation'
+            'integrity_violation',
+            'unauthorized_baseline_attempt'
         )
     ),
     severity TEXT NOT NULL CHECK (severity IN ('Critical', 'High', 'Medium', 'Low')),
