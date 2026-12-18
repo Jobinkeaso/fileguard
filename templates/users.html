@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}User Management | FileGuard FIM{% endblock %}
+{% block page_title %}User Management (RBAC){% endblock %}
+
+{% block content %}
+<div class="fg-card p-3 mb-4">
+  <h2 class="h6 fw-semibold mb-3">Create New User</h2>
+  <form class="row g-2 align-items-end" id="createUserForm">
+    <div class="col-md-3">
+      <label class="form-label small text-secondary" for="uName">Username</label>
+      <input type="text" class="form-control form-control-sm" id="uName" required />
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small text-secondary" for="uEmail">Email</label>
+      <input type="email" class="form-control form-control-sm" id="uEmail" required />
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small text-secondary" for="uPass">Password</label>
+      <input type="password" class="form-control form-control-sm" id="uPass" required />
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small text-secondary" for="uRole">Role</label>
+      <select class="form-select form-select-sm" id="uRole">
+        <option value="viewer">Viewer</option>
+        <option value="admin">Admin</option>
+      </select>
+    </div>
+    <div class="col-md-1 d-grid">
+      <button type="submit" class="btn btn-sm btn-primary">Add</button>
+    </div>
+  </form>
+</div>
+
+<div class="fg-card p-3">
+  <div class="table-responsive">
+    <table class="table table-dark-fg align-middle mb-0">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Username</th>
+          <th>Email</th>
+          <th>Role</th>
+          <th>Status</th>
+          <th>Last Login</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+        <tr>
+          <td class="fg-mono">#{{ u.id }}</td>
+          <td class="fw-semibold text-white">{{ u.username }}</td>
+          <td class="text-secondary">{{ u.email }}</td>
+          <td><span class="badge bg-{{ 'info text-dark' if u.role == 'admin' else 'secondary' }}">{{ u.role }}</span></td>
+          <td><span class="badge bg-{{ 'success' if u.is_active else 'danger' }}">{{ 'Active' if u.is_active else 'Disabled' }}</span></td>
+          <td class="fg-mono text-secondary">{{ (u.last_login_at or 'Never')[:19] }}</td>
+          <td>
+            <button class="btn btn-sm btn-outline-warning btn-toggle-user" data-id="{{ u.id }}" data-active="{{ '0' if u.is_active else '1' }}">
+              {{ 'Disable' if u.is_active else 'Enable' }}
+            </button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.getElementById("createUserForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await FileGuard.apiFetch("/api/users", {
+        method: "POST",
+        body: JSON.stringify({
+          username: document.getElementById("uName").value.trim(),
+          email: document.getElementById("uEmail").value.trim(),
+          password: document.getElementById("uPass").value,
+          role: document.getElementById("uRole").value,
+        }),
+      });
+      window.location.reload();
+    } catch (err) {
+      FileGuard.showToast(err.message, "danger");
+    }
+  });
+
+  document.querySelectorAll(".btn-toggle-user").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await FileGuard.apiFetch(`/api/users/${btn.dataset.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ is_active: btn.dataset.active === "1" }),
+        });
+        window.location.reload();
+      } catch (err) {
+        FileGuard.showToast(err.message, "danger");
+      }
+    });
+  });
+</script>
+{% endblock %}

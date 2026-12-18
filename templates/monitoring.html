@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}File Monitoring | FileGuard FIM{% endblock %}
+{% block page_title %}File Monitoring Inventory{% endblock %}
+
+{% block content %}
+<div class="fg-card p-3 mb-3">
+  <form class="row g-2 align-items-end" id="fileFilterForm">
+    <div class="col-md-5">
+      <label class="form-label small text-secondary" for="fileSearch">Search File Name or Path</label>
+      <input type="text" class="form-control form-control-sm" id="fileSearch" value="{{ search }}" placeholder="e.g. config.json or secret" />
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small text-secondary" for="fileStatus">Integrity Status</label>
+      <select class="form-select form-select-sm" id="fileStatus">
+        <option value="">All Statuses</option>
+        {% for st in ['verified', 'violation', 'missing', 'unbaselined', 'access_error'] %}
+        <option value="{{ st }}" {{ 'selected' if selected_status == st }}>{{ st|capitalize }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small text-secondary" for="fileDir">Directory</label>
+      <select class="form-select form-select-sm" id="fileDir">
+        <option value="">All Directories</option>
+        {% for d in directories %}
+        <option value="{{ d.id }}" {{ 'selected' if selected_dir == d.id }}>{{ d.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-2 d-grid">
+      <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-search me-1"></i>Filter</button>
+    </div>
+  </form>
+</div>
+
+<div class="fg-card p-3">
+  <div class="table-responsive">
+    <table class="table table-dark-fg align-middle mb-0">
+      <thead>
+        <tr>
+          <th>File Name</th>
+          <th>File Path</th>
+          <th>Size (Bytes)</th>
+          <th>SHA-256 Hash</th>
+          <th>Last Modified / Checked</th>
+          <th>Integrity Status</th>
+        </tr>
+      </thead>
+      <tbody id="filesTableBody">
+        {% for f in files %}
+        <tr>
+          <td class="fw-semibold text-white">{{ f.file_name }}</td>
+          <td class="fg-mono text-secondary">{{ f.file_path }}</td>
+          <td class="fg-mono">{{ f.file_size }}</td>
+          <td><span class="fg-hash-pill" title="{{ f.current_hash or '' }}">{{ (f.current_hash or 'N/A')[:18] }}{{ '...' if f.current_hash else '' }}</span></td>
+          <td class="fg-mono text-secondary">{{ (f.modified_time or f.last_verified_at)[:19] }}</td>
+          <td>
+            <span class="badge bg-{{ 'success' if f.integrity_status == 'verified' else ('danger' if f.integrity_status in ['violation', 'missing'] else 'warning text-dark') }}">
+              {{ f.integrity_status }}
+            </span>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center text-secondary py-4">No monitored files match the selected filters.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.getElementById("fileFilterForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const q = encodeURIComponent(document.getElementById("fileSearch").value.trim());
+    const st = encodeURIComponent(document.getElementById("fileStatus").value);
+    const dir = encodeURIComponent(document.getElementById("fileDir").value);
+    try {
+      const data = await FileGuard.apiFetch(`/api/files?search=${q}&status=${st}&directory_id=${dir}`);
+      const tbody = document.getElementById("filesTableBody");
+      if (!data.files.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-secondary py-4">No monitored files match the selected filters.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = data.files.map((f) => {
+        const badge = f.integrity_status === "verified" ? "success" : (["violation", "missing"].includes(f.integrity_status) ? "danger" : "warning text-dark");
+        const hashShort = f.current_hash ? `${FileGuard.escapeHtml(f.current_hash.slice(0, 18))}...` : "N/A";
+        const ts = FileGuard.escapeHtml((f.modified_time || f.last_verified_at || "").slice(0, 19));
+        return `
+          <tr>
+            <td class="fw-semibold text-white">${FileGuard.escapeHtml(f.file_name)}</td>
+            <td class="fg-mono text-secondary">${FileGuard.escapeHtml(f.file_path)}</td>
+            <td class="fg-mono">${Number(f.file_size || 0)}</td>
+            <td><span class="fg-hash-pill">${hashShort}</span></td>
+            <td class="fg-mono text-secondary">${ts}</td>
+            <td><span class="badge bg-${badge}">${FileGuard.escapeHtml(f.integrity_status)}</span></td>
+          </tr>
+        `;
+      }).join("");
+    } catch (err) {
+      FileGuard.showToast(err.message, "danger");
+    }
+  });
+</script>
+{% endblock %}

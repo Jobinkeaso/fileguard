@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Reports | FileGuard FIM{% endblock %}
+{% block page_title %}PDF Security Assessment Reports{% endblock %}
+
+{% block topbar_actions %}
+  {% if can_access(Permission.GENERATE_REPORTS) %}
+  <button class="btn btn-sm btn-primary" id="btnGeneratePdf">
+    <i class="bi bi-file-earmark-pdf me-1"></i>Generate PDF Report
+  </button>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="fg-card p-3 mb-3">
+  <p class="text-secondary small mb-0">
+    PDF reports include monitoring summaries, monitored file hashes, integrity verification results,
+    security alerts, severity distribution, audit activity summary, and UTC generation timestamp.
+  </p>
+</div>
+
+<div class="fg-card p-3">
+  <h2 class="h6 fw-semibold mb-3">Generated Reports</h2>
+  <div class="table-responsive">
+    <table class="table table-dark-fg align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Report Filename</th>
+          <th>Size (Bytes)</th>
+          <th>Generated At</th>
+          <th>Download</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rep in reports %}
+        <tr>
+          <td class="fg-mono text-white">{{ rep.filename }}</td>
+          <td class="fg-mono">{{ rep.size_bytes }}</td>
+          <td class="fg-mono text-secondary">{{ rep.created_at }}</td>
+          <td>
+            <a class="btn btn-sm btn-outline-info" href="{{ url_for('api.api_download_report', filename=rep.filename) }}">
+              <i class="bi bi-download me-1"></i>Download PDF
+            </a>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="text-center text-secondary py-4">No PDF reports generated yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const genBtn = document.getElementById("btnGeneratePdf");
+  if (genBtn) {
+    genBtn.addEventListener("click", async () => {
+      try {
+        const res = await FileGuard.apiFetch("/api/reports/generate", { method: "POST", body: JSON.stringify({}) });
+        FileGuard.showToast(`Report generated: ${res.report.filename}`, "success");
+        setTimeout(() => window.location.reload(), 500);
+      } catch (err) {
+        FileGuard.showToast(err.message, "danger");
+      }
+    });
+  }
+</script>
+{% endblock %}

@@ -22,6 +22,7 @@ from integrity.baseline_manager import BaselineManager
 from integrity.hash_engine import HashEngine
 from integrity.integrity_checker import IntegrityChecker
 from integrity.verification_scheduler import VerificationScheduler
+from modules import SecurityReportGenerator
 from monitoring.directory_monitor import DirectoryMonitor, PathValidationError
 from monitoring.event_processor import EventProcessor, EventType, FileEvent
 from monitoring.file_watcher import FileWatcher
@@ -51,6 +52,7 @@ class FileGuardRuntime:
     alert_history: AlertHistoryService
     audit_logger: AuditLogger
     audit_verifier: AuditVerifier
+    report_generator: SecurityReportGenerator
 
     def shutdown(self) -> None:
         """Stop background monitoring and scheduler threads gracefully."""
@@ -92,6 +94,9 @@ def _build_runtime(cfg: Config) -> FileGuardRuntime:
     alert_history = AlertHistoryService(db_path=db_path)
     audit_logger = AuditLogger(db_path=db_path)
     audit_verifier = AuditVerifier(db_path=db_path)
+    report_generator = SecurityReportGenerator(
+        db_path=db_path, reports_dir=cfg.REPORTS_DIR
+    )
 
     baseline_store = SQLiteBaselineStore(db_path)
     hash_engine = HashEngine(allowed_roots=cfg.ALLOWED_MONITOR_ROOTS)
@@ -165,15 +170,22 @@ def _build_runtime(cfg: Config) -> FileGuardRuntime:
         alert_history=alert_history,
         audit_logger=audit_logger,
         audit_verifier=audit_verifier,
+        report_generator=report_generator,
     )
 
 
 def create_app(config_overrides: Optional[Dict[str, Any]] = None) -> Flask:
     """Create and configure the integrated FileGuard Flask application."""
     cfg = build_config(config_overrides)
-    template_dir = Path(__file__).resolve().parent.parent / "templates"
+    root_dir = Path(__file__).resolve().parent.parent
+    template_dir = root_dir / "templates"
+    static_dir = root_dir / "static"
 
-    app = Flask(__name__, template_folder=str(template_dir))
+    app = Flask(
+        __name__,
+        template_folder=str(template_dir),
+        static_folder=str(static_dir),
+    )
     app.config["SECRET_KEY"] = cfg.SECRET_KEY
     app.config["TESTING"] = bool(getattr(cfg, "TESTING", False))
     app.config["DEBUG"] = bool(getattr(cfg, "DEBUG", False))
@@ -184,6 +196,12 @@ def create_app(config_overrides: Optional[Dict[str, Any]] = None) -> Flask:
     app.config["DATABASE_PATH"] = str(runtime.db_path)
 
     configure_session_security(app, runtime.db_path)
+
+    @app.context_processor
+    def _inject_runtime_status() -> Dict[str, Any]:
+        return {
+            "watcher_running": runtime.file_watcher.get_status().running,
+        }
 
     from app.api import api_bp
     from app.routes import routes_bp

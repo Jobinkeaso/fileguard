@@ -7,7 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict
 
-from flask import Blueprint, current_app, g, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request, send_file
 
 from app import get_runtime
 from app.routes import current_profile, login, logout
@@ -36,6 +36,7 @@ from database.models import (
 )
 from integrity.baseline_manager import ActorContext, AuthorizationError
 from integrity.hash_engine import HashingError
+from modules.statistics import collect_dashboard_statistics
 from monitoring.directory_monitor import PathValidationError
 from security.authentication import create_user_by_admin
 from security.authorization import (
@@ -541,12 +542,15 @@ def api_approve_baseline():
 @api_bp.get("/dashboard/stats")
 @permission_required(Permission.VIEW_DASHBOARD)
 def api_dashboard_stats():
-    """Retrieve aggregated dashboard statistics, monitoring state, and audit status."""
+    """Retrieve aggregated dashboard statistics, Chart.js datasets, monitoring state, and audit status."""
     runtime = get_runtime(current_app)
     stats = get_dashboard_statistics(runtime.db_path)
-    stats["watcher"] = asdict(runtime.file_watcher.get_status())
-    stats["scheduler"] = asdict(runtime.verification_scheduler.get_status())
-    stats["audit_chain"] = verify_audit_chain(runtime.db_path)
+    analytics = collect_dashboard_statistics(runtime)
+    stats["kpis"] = analytics["kpis"]
+    stats["charts"] = analytics["charts"]
+    stats["watcher"] = analytics["watcher"]
+    stats["scheduler"] = analytics["scheduler"]
+    stats["audit_chain"] = analytics["audit_chain"]
     return jsonify(stats)
 
 
@@ -605,6 +609,68 @@ def api_test_notifications():
             }
         ),
         status_code,
+    )
+
+
+# ---------------------------------------------------------------------------
+# PDF Reports API (Module 6)
+# ---------------------------------------------------------------------------
+
+
+@api_bp.get("/reports")
+@permission_required(Permission.DOWNLOAD_REPORTS)
+def api_list_reports():
+    """List generated PDF security reports."""
+    runtime = get_runtime(current_app)
+    reports = runtime.report_generator.list_reports()
+    return jsonify({"reports": reports, "count": len(reports)})
+
+
+@api_bp.post("/reports/generate")
+@permission_required(Permission.GENERATE_REPORTS)
+def api_generate_report():
+    """Generate a new ReportLab PDF security assessment report (Admin only)."""
+    payload = request.get_json(silent=True) or {}
+    title = str(
+        payload.get("title") or "FileGuard – File Integrity Security Assessment Report"
+    ).strip()
+    runtime = get_runtime(current_app)
+    user = g.current_user
+    report = runtime.report_generator.generate_pdf_report(
+        generated_by=user["username"],
+        monitoring_running=runtime.file_watcher.get_status().running,
+        title=title,
+    )
+    append_audit_log(
+        db_path=runtime.db_path,
+        actor_id=user["id"],
+        actor_username=user["username"],
+        action="report_generated",
+        target_type="pdf_report",
+        target_id=report.report_id,
+        details=f"Generated PDF security report '{report.filename}' ({report.size_bytes} bytes).",
+        ip_address=request.remote_addr or "",
+    )
+    return jsonify({"report": report.to_dict()}), 201
+
+
+@api_bp.get("/reports/download/<path:filename>")
+@permission_required(Permission.DOWNLOAD_REPORTS)
+def api_download_report(filename: str):
+    """Safely download a generated PDF security report."""
+    runtime = get_runtime(current_app)
+    try:
+        file_path = runtime.report_generator.get_report_path(filename)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except FileNotFoundError as exc:
+        return jsonify({"error": str(exc)}), 404
+
+    return send_file(
+        file_path,
+        mimetype="application/pdf",
+        as_attachment=True,
+        download_name=file_path.name,
     )
 
 

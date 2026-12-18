@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Activity Logs | FileGuard FIM{% endblock %}
+{% block page_title %}Tamper-Evident Activity &amp; Audit Logs{% endblock %}
+
+{% block topbar_actions %}
+  <button class="btn btn-sm btn-outline-info" id="btnVerifyChain">
+    <i class="bi bi-link-45deg me-1"></i>Verify Hash Chain
+  </button>
+{% endblock %}
+
+{% block content %}
+<div class="alert alert-{{ 'success' if chain.valid else 'danger' }} d-flex justify-content-between align-items-center py-2 mb-3">
+  <div>
+    <strong>Audit Chain Status: {{ 'INTACT' if chain.valid else 'TAMPER DETECTED' }}</strong>
+    — {{ chain.reason }}
+  </div>
+  <span class="fg-hash-pill">{{ chain.latest_hash[:16] }}...</span>
+</div>
+
+<div class="fg-card p-3 mb-3">
+  <form class="row g-2 align-items-end" id="auditFilterForm">
+    <div class="col-md-6">
+      <label class="form-label small text-secondary" for="auditSearch">Search Logs</label>
+      <input type="text" class="form-control form-control-sm" id="auditSearch" placeholder="Username, action, or details" />
+    </div>
+    <div class="col-md-4">
+      <label class="form-label small text-secondary" for="auditAction">Action Filter</label>
+      <input type="text" class="form-control form-control-sm" id="auditAction" placeholder="e.g. user_login, baseline_approved" />
+    </div>
+    <div class="col-md-2 d-grid">
+      <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-search me-1"></i>Filter</button>
+    </div>
+  </form>
+</div>
+
+<div class="fg-card p-3">
+  <div class="table-responsive">
+    <table class="table table-dark-fg align-middle mb-0">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Timestamp</th>
+          <th>User</th>
+          <th>Activity</th>
+          <th>Details</th>
+          <th>Record SHA-256</th>
+        </tr>
+      </thead>
+      <tbody id="auditTableBody">
+        {% for log in logs %}
+        <tr>
+          <td class="fg-mono">#{{ log.id }}</td>
+          <td class="fg-mono text-secondary">{{ log.created_at[:19] }}</td>
+          <td class="fw-semibold text-white">{{ log.actor_username }}</td>
+          <td><span class="badge bg-dark border border-info-subtle text-info">{{ log.action }}</span></td>
+          <td class="small">{{ log.details }}</td>
+          <td><span class="fg-hash-pill" title="{{ log.record_hash }}">{{ log.record_hash[:14] }}...</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center text-secondary py-4">No audit entries found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.getElementById("btnVerifyChain").addEventListener("click", async () => {
+    try {
+      const res = await FileGuard.apiFetch("/api/audit-logs/verify");
+      FileGuard.showToast(res.reason, res.valid ? "success" : "danger");
+    } catch (err) {
+      FileGuard.showToast(err.message, "danger");
+    }
+  });
+
+  document.getElementById("auditFilterForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const q = encodeURIComponent(document.getElementById("auditSearch").value.trim());
+    const act = encodeURIComponent(document.getElementById("auditAction").value.trim());
+    try {
+      const data = await FileGuard.apiFetch(`/api/audit-logs?search=${q}&action=${act}`);
+      const tbody = document.getElementById("auditTableBody");
+      if (!data.audit_logs.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-secondary py-4">No audit entries found.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = data.audit_logs.map((log) => `
+        <tr>
+          <td class="fg-mono">#${log.id}</td>
+          <td class="fg-mono text-secondary">${FileGuard.escapeHtml((log.created_at || "").slice(0, 19))}</td>
+          <td class="fw-semibold text-white">${FileGuard.escapeHtml(log.actor_username)}</td>
+          <td><span class="badge bg-dark border border-info-subtle text-info">${FileGuard.escapeHtml(log.action)}</span></td>
+          <td class="small">${FileGuard.escapeHtml(log.details)}</td>
+          <td><span class="fg-hash-pill" title="${FileGuard.escapeHtml(log.record_hash)}">${FileGuard.escapeHtml((log.record_hash || "").slice(0, 14))}...</span></td>
+        </tr>
+      `).join("");
+    } catch (err) {
+      FileGuard.showToast(err.message, "danger");
+    }
+  });
+</script>
+{% endblock %}

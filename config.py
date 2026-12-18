@@ -73,6 +73,9 @@ class Config:
     DATABASE_PATH: Path = _resolve_path(
         os.environ.get("DATABASE_PATH", "data/fileguard.db")
     )
+    REPORTS_DIR: Path = _resolve_path(
+        os.environ.get("REPORTS_DIR", "reports")
+    )
     ALLOWED_MONITOR_ROOTS: List[Path] = parse_allowed_roots(
         os.environ.get("ALLOWED_MONITOR_ROOTS", "monitored_workspace")
     )

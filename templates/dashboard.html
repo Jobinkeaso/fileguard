@@ -1,0 +1,214 @@
+{% extends "base.html" %}
+{% block title %}Dashboard | FileGuard FIM{% endblock %}
+{% block page_title %}Cybersecurity Operations Dashboard{% endblock %}
+
+{% block topbar_actions %}
+  <button class="btn btn-sm btn-outline-info" onclick="FileGuard.refreshDashboard()">
+    <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+  </button>
+  {% if can_access(Permission.RUN_VERIFICATION) %}
+  <button class="btn btn-sm btn-primary" id="btnRunScan">
+    <i class="bi bi-shield-check me-1"></i>Verify Integrity
+  </button>
+  {% endif %}
+  {% if can_access(Permission.CONTROL_MONITORING) %}
+  <button class="btn btn-sm btn-{{ 'danger' if watcher_running else 'success' }}" id="btnToggleMonitor" data-running="{{ 'true' if watcher_running else 'false' }}">
+    <i class="bi bi-{{ 'stop-circle' if watcher_running else 'play-circle' }} me-1"></i>
+    {{ 'Stop Monitor' if watcher_running else 'Start Monitor' }}
+  </button>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+{% set k = stats.kpis %}
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="fg-kpi-card">
+      <div class="fg-kpi-label">Monitored Files</div>
+      <div class="fg-kpi-value text-info mt-1" id="kpi-total-files">{{ k.total_monitored_files }}</div>
+      <div class="text-secondary small">{{ k.verified_files }} verified</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="fg-kpi-card">
+      <div class="fg-kpi-label">Monitored Folders</div>
+      <div class="fg-kpi-value text-white mt-1" id="kpi-total-folders">{{ k.total_monitored_folders }}</div>
+      <div class="text-secondary small">{{ k.active_monitored_folders }} active</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="fg-kpi-card">
+      <div class="fg-kpi-label">Modified Files</div>
+      <div class="fg-kpi-value text-danger mt-1" id="kpi-modified-files">{{ k.modified_files }}</div>
+      <div class="text-secondary small">Hash mismatches</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="fg-kpi-card">
+      <div class="fg-kpi-label">Newly Created</div>
+      <div class="fg-kpi-value text-warning mt-1" id="kpi-created-files">{{ k.newly_created_files }}</div>
+      <div class="text-secondary small">Awaiting baseline</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="fg-kpi-card">
+      <div class="fg-kpi-label">Deleted Files</div>
+      <div class="fg-kpi-value text-orange mt-1" id="kpi-deleted-files" style="color:#fb923c;">{{ k.deleted_files }}</div>
+      <div class="text-secondary small">Missing from disk</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="fg-kpi-card">
+      <div class="fg-kpi-label">Integrity Status</div>
+      <div class="fg-kpi-value fs-5 mt-2 {{ 'text-success' if k.integrity_verification_status == 'healthy' else ('text-danger' if k.integrity_verification_status == 'compromised' else 'text-warning') }}" id="kpi-integrity-status">
+        {{ k.integrity_verification_status.replace('_', ' ')|upper }}
+      </div>
+      <div class="text-secondary small">Audit: {{ 'Intact' if stats.audit_chain.valid else 'Tampered' }}</div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3">
+    <div class="fg-kpi-card">
+      <div class="fg-kpi-label">Total Security Alerts</div>
+      <div class="fg-kpi-value text-white mt-1" id="kpi-total-alerts">{{ k.total_security_alerts }}</div>
+      <div class="text-secondary small">{{ k.open_alerts }} open alerts</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="fg-kpi-card">
+      <div class="fg-kpi-label">Critical Alerts</div>
+      <div class="fg-kpi-value text-danger mt-1" id="kpi-critical-alerts">{{ k.critical_alerts }}</div>
+      <div class="text-secondary small">Immediate triage</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="fg-kpi-card">
+      <div class="fg-kpi-label">High Alerts</div>
+      <div class="fg-kpi-value mt-1" id="kpi-high-alerts" style="color:#fb923c;">{{ k.high_alerts }}</div>
+      <div class="text-secondary small">Elevated priority</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="fg-kpi-card">
+      <div class="fg-kpi-label">Monitoring Service</div>
+      <div class="fg-kpi-value fs-4 mt-2 {{ 'text-success' if k.monitoring_service_status == 'running' else 'text-secondary' }}" id="kpi-monitor-status">
+        {{ 'ACTIVE' if k.monitoring_service_status == 'running' else 'STOPPED' }}
+      </div>
+      <div class="text-secondary small">{{ stats.watcher.active_watches }} Watchdog watch(es)</div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-5">
+    <div class="fg-card p-3 h-100">
+      <h2 class="h6 fw-semibold mb-3">File Activity Breakdown</h2>
+      <div class="fg-chart-wrap"><canvas id="chartFileActivity"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-3">
+    <div class="fg-card p-3 h-100">
+      <h2 class="h6 fw-semibold mb-3">Alert Severity Distribution</h2>
+      <div class="fg-chart-wrap"><canvas id="chartAlertSeverity"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="fg-card p-3 h-100">
+      <h2 class="h6 fw-semibold mb-3">Integrity Verification Stats</h2>
+      <div class="fg-chart-wrap"><canvas id="chartIntegrityStats"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-7">
+    <div class="fg-card p-3 h-100">
+      <h2 class="h6 fw-semibold mb-3">Daily File Modification Trends (14 Days)</h2>
+      <div class="fg-chart-wrap"><canvas id="chartDailyTrends"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="fg-card p-3 h-100">
+      <h2 class="h6 fw-semibold mb-3">Monitored Directory Activity</h2>
+      <div class="fg-chart-wrap"><canvas id="chartDirectoryActivity"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div class="fg-card p-3">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="h6 fw-semibold mb-0">Recent Security Events</h2>
+    <a href="{{ url_for('routes.alerts_page') }}" class="btn btn-sm btn-outline-secondary">View All</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-dark-fg align-middle mb-0">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>File</th>
+          <th>Event Type</th>
+          <th>Severity</th>
+          <th>Timestamp</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ev in stats.recent_events %}
+        <tr>
+          <td class="fg-mono">#{{ ev.id }}</td>
+          <td>
+            <div class="fw-semibold text-white">{{ ev.file_name }}</div>
+            <div class="text-secondary small text-truncate" style="max-width: 320px;">{{ ev.file_path }}</div>
+          </td>
+          <td><span class="badge bg-dark border border-secondary-subtle">{{ ev.event_type }}</span></td>
+          <td><span class="badge badge-sev-{{ ev.severity }}">{{ ev.severity }}</span></td>
+          <td class="fg-mono text-secondary">{{ ev.created_at[:19] }}</td>
+          <td><span class="badge bg-{{ 'danger' if ev.status == 'open' else ('warning text-dark' if ev.status == 'acknowledged' else 'success') }}">{{ ev.status }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center text-secondary py-4">No security events recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const INITIAL_STATS = {{ stats | tojson }};
+  document.addEventListener("DOMContentLoaded", () => {
+    FileGuard.initDashboardCharts(INITIAL_STATS);
+
+    const scanBtn = document.getElementById("btnRunScan");
+    if (scanBtn) {
+      scanBtn.addEventListener("click", async () => {
+        try {
+          const res = await FileGuard.apiFetch("/api/integrity/verify", { method: "POST" });
+          FileGuard.showToast(`Verification complete: ${res.verified} verified, ${res.violations} violations.`, res.violations ? "warning" : "success");
+          await FileGuard.refreshDashboard();
+        } catch (err) {
+          FileGuard.showToast(err.message, "danger");
+        }
+      });
+    }
+
+    const monBtn = document.getElementById("btnToggleMonitor");
+    if (monBtn) {
+      monBtn.addEventListener("click", async () => {
+        const running = monBtn.dataset.running === "true";
+        const endpoint = running ? "/api/monitoring/stop" : "/api/monitoring/start";
+        try {
+          await FileGuard.apiFetch(endpoint, { method: "POST" });
+          window.location.reload();
+        } catch (err) {
+          FileGuard.showToast(err.message, "danger");
+        }
+      });
+    }
+  });
+</script>
+{% endblock %}

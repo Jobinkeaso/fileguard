@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}Settings | FileGuard FIM{% endblock %}
+{% block page_title %}Application &amp; Notification Settings{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="fg-card p-3">
+      <h2 class="h6 fw-semibold mb-3">Monitoring &amp; Verification Configuration</h2>
+      <form id="settingsForm">
+        <div class="table-responsive">
+          <table class="table table-dark-fg align-middle">
+            <thead>
+              <tr>
+                <th>Setting</th>
+                <th>Value</th>
+                <th>Description</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for key, item in settings.items() %}
+              <tr>
+                <td class="fg-mono text-info">{{ key }}</td>
+                <td>
+                  <input
+                    type="text"
+                    class="form-control form-control-sm setting-input"
+                    data-key="{{ key }}"
+                    value="{{ item.value }}"
+                    {{ 'disabled' if not can_access(Permission.CHANGE_SETTINGS) }}
+                  />
+                </td>
+                <td class="small text-secondary">{{ item.description }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if can_access(Permission.CHANGE_SETTINGS) %}
+        <button type="submit" class="btn btn-sm btn-primary">Save Settings</button>
+        {% endif %}
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="fg-card p-3">
+      <h2 class="h6 fw-semibold mb-3">SMTP Email Notifications</h2>
+      <div class="small mb-2">
+        <span class="text-secondary">SMTP Enabled:</span>
+        <span class="fw-semibold text-white">{{ 'Yes' if smtp.enabled else 'No (Disabled)' }}</span>
+      </div>
+      <div class="small mb-2">
+        <span class="text-secondary">SMTP Host:</span>
+        <span class="fg-mono">{{ smtp.host or 'Not configured' }}:{{ smtp.port }}</span>
+      </div>
+      <div class="small mb-3">
+        <span class="text-secondary">Min Severity:</span>
+        <span class="badge badge-sev-{{ smtp.min_severity }}">{{ smtp.min_severity }}</span>
+      </div>
+      {% if can_access(Permission.CHANGE_SETTINGS) %}
+      <div class="mb-2">
+        <label class="form-label small text-secondary" for="testRecipient">Test Recipient (Optional)</label>
+        <input type="email" class="form-control form-control-sm" id="testRecipient" placeholder="soc-team@example.com" />
+      </div>
+      <button class="btn btn-sm btn-outline-info w-100" id="btnTestSmtp">Send Test Notification</button>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const form = document.getElementById("settingsForm");
+  if (form) {
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {};
+      document.querySelectorAll(".setting-input").forEach((inp) => {
+        payload[inp.dataset.key] = inp.value.trim();
+      });
+      try {
+        await FileGuard.apiFetch("/api/settings", { method: "PUT", body: JSON.stringify(payload) });
+        FileGuard.showToast("Settings saved successfully.", "success");
+      } catch (err) {
+        FileGuard.showToast(err.message, "danger");
+      }
+    });
+  }
+
+  const testBtn = document.getElementById("btnTestSmtp");
+  if (testBtn) {
+    testBtn.addEventListener("click", async () => {
+      const recipient = document.getElementById("testRecipient").value.trim();
+      try {
+        const res = await FileGuard.apiFetch("/api/notifications/test", {
+          method: "POST",
+          body: JSON.stringify(recipient ? { recipient } : {}),
+        });
+        FileGuard.showToast(res.status, res.sent ? "success" : "warning");
+      } catch (err) {
+        FileGuard.showToast(err.message, "danger");
+      }
+    });
+  }
+</script>
+{% endblock %}

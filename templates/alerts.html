@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}Security Alerts | FileGuard FIM{% endblock %}
+{% block page_title %}Security Alerts{% endblock %}
+
+{% block content %}
+<div class="fg-card p-3 mb-3">
+  <form class="row g-2 align-items-end" id="alertFilterForm">
+    <div class="col-md-5">
+      <label class="form-label small text-secondary" for="alertSearch">Search Alerts</label>
+      <input type="text" class="form-control form-control-sm" id="alertSearch" placeholder="File name, path, or details" />
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small text-secondary" for="alertSeverity">Severity</label>
+      <select class="form-select form-select-sm" id="alertSeverity">
+        <option value="">All Severities</option>
+        {% for sev in ['Critical', 'High', 'Medium', 'Low'] %}
+        <option value="{{ sev }}">{{ sev }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small text-secondary" for="alertStatus">Status</label>
+      <select class="form-select form-select-sm" id="alertStatus">
+        <option value="">All Statuses</option>
+        {% for st in ['open', 'acknowledged', 'resolved'] %}
+        <option value="{{ st }}">{{ st|capitalize }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-2 d-grid">
+      <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-funnel me-1"></i>Filter</button>
+    </div>
+  </form>
+</div>
+
+<div class="fg-card p-3">
+  <div class="table-responsive">
+    <table class="table table-dark-fg align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Alert ID</th>
+          <th>File Name</th>
+          <th>File Path</th>
+          <th>Event Type</th>
+          <th>Severity</th>
+          <th>Timestamp</th>
+          <th>Alert Status</th>
+          {% if can_access(Permission.MANAGE_ALERTS) %}<th>Actions</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody id="alertsTableBody">
+        {% for ev in events %}
+        <tr>
+          <td class="fg-mono">#{{ ev.id }}</td>
+          <td class="fw-semibold text-white">{{ ev.file_name }}</td>
+          <td>
+            <div class="fg-mono text-secondary">{{ ev.file_path }}</div>
+            <div class="small text-secondary">{{ ev.details }}</div>
+          </td>
+          <td><span class="badge bg-dark border border-secondary-subtle">{{ ev.event_type }}</span></td>
+          <td><span class="badge badge-sev-{{ ev.severity }}">{{ ev.severity }}</span></td>
+          <td class="fg-mono text-secondary">{{ ev.created_at[:19] }}</td>
+          <td><span class="badge bg-{{ 'danger' if ev.status == 'open' else ('warning text-dark' if ev.status == 'acknowledged' else 'success') }}">{{ ev.status }}</span></td>
+          {% if can_access(Permission.MANAGE_ALERTS) %}
+          <td class="text-nowrap">
+            {% if ev.status == 'open' %}
+            <button class="btn btn-sm btn-outline-warning btn-alert-status" data-id="{{ ev.id }}" data-status="acknowledged">Acknowledge</button>
+            {% endif %}
+            {% if ev.status != 'resolved' %}
+            <button class="btn btn-sm btn-outline-success btn-alert-status" data-id="{{ ev.id }}" data-status="resolved">Resolve</button>
+            {% endif %}
+          </td>
+          {% endif %}
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-center text-secondary py-4">No security alerts match the filter criteria.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const CAN_MANAGE = {{ 'true' if can_access(Permission.MANAGE_ALERTS) else 'false' }};
+
+  async function updateAlertStatus(id, status) {
+    try {
+      await FileGuard.apiFetch(`/api/events/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      window.location.reload();
+    } catch (err) {
+      FileGuard.showToast(err.message, "danger");
+    }
+  }
+
+  document.querySelectorAll(".btn-alert-status").forEach((btn) => {
+    btn.addEventListener("click", () => updateAlertStatus(btn.dataset.id, btn.dataset.status));
+  });
+
+  document.getElementById("alertFilterForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const q = encodeURIComponent(document.getElementById("alertSearch").value.trim());
+    const sev = encodeURIComponent(document.getElementById("alertSeverity").value);
+    const st = encodeURIComponent(document.getElementById("alertStatus").value);
+    try {
+      const data = await FileGuard.apiFetch(`/api/events?search=${q}&severity=${sev}&status=${st}`);
+      const tbody = document.getElementById("alertsTableBody");
+      if (!data.events.length) {
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary py-4">No security alerts match the filter criteria.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = data.events.map((ev) => {
+        const statusCls = ev.status === "open" ? "danger" : (ev.status === "acknowledged" ? "warning text-dark" : "success");
+        const actions = CAN_MANAGE
+          ? `<td class="text-nowrap">
+               ${ev.status === "open" ? `<button class="btn btn-sm btn-outline-warning me-1" onclick="updateAlertStatus(${ev.id}, 'acknowledged')">Acknowledge</button>` : ""}
+               ${ev.status !== "resolved" ? `<button class="btn btn-sm btn-outline-success" onclick="updateAlertStatus(${ev.id}, 'resolved')">Resolve</button>` : ""}
+             </td>`
+          : "";
+        return `
+          <tr>
+            <td class="fg-mono">#${ev.id}</td>
+            <td class="fw-semibold text-white">${FileGuard.escapeHtml(ev.file_name)}</td>
+            <td><div class="fg-mono text-secondary">${FileGuard.escapeHtml(ev.file_path)}</div><div class="small text-secondary">${FileGuard.escapeHtml(ev.details)}</div></td>
+            <td><span class="badge bg-dark border border-secondary-subtle">${FileGuard.escapeHtml(ev.event_type)}</span></td>
+            <td><span class="badge badge-sev-${FileGuard.escapeHtml(ev.severity)}">${FileGuard.escapeHtml(ev.severity)}</span></td>
+            <td class="fg-mono text-secondary">${FileGuard.escapeHtml((ev.created_at || "").slice(0, 19))}</td>
+            <td><span class="badge bg-${statusCls}">${FileGuard.escapeHtml(ev.status)}</span></td>
+            ${actions}
+          </tr>
+        `;
+      }).join("");
+    } catch (err) {
+      FileGuard.showToast(err.message, "danger");
+    }
+  });
+</script>
+{% endblock %}

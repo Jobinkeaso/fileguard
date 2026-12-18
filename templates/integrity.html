@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Integrity Verification | FileGuard FIM{% endblock %}
+{% block page_title %}Integrity Verification &amp; Baseline Control{% endblock %}
+
+{% block topbar_actions %}
+  {% if can_access(Permission.RUN_VERIFICATION) %}
+  <button class="btn btn-sm btn-primary" id="btnVerifyAll">
+    <i class="bi bi-shield-check me-1"></i>Run Full SHA-256 Scan
+  </button>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+  <div class="col-md-3">
+    <div class="fg-kpi-card">
+      <div class="fg-kpi-label">Overall Status</div>
+      <div class="fg-kpi-value fs-4 mt-1 {{ 'text-success' if summary.overall_status == 'healthy' else 'text-danger' }}">
+        {{ summary.overall_status.replace('_', ' ')|upper }}
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="fg-kpi-card">
+      <div class="fg-kpi-label">Verified Files</div>
+      <div class="fg-kpi-value text-success mt-1">{{ summary.status_counts.verified }}</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="fg-kpi-card">
+      <div class="fg-kpi-label">Violations / Missing</div>
+      <div class="fg-kpi-value text-danger mt-1">{{ summary.status_counts.violation + summary.status_counts.missing }}</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="fg-kpi-card">
+      <div class="fg-kpi-label">Active Baselines</div>
+      <div class="fg-kpi-value text-info mt-1">{{ summary.active_baselines }}</div>
+    </div>
+  </div>
+</div>
+
+<div class="fg-card p-3">
+  <h2 class="h6 fw-semibold mb-3">Baseline vs. Live SHA-256 Hashes</h2>
+  <div class="table-responsive">
+    <table class="table table-dark-fg align-middle mb-0">
+      <thead>
+        <tr>
+          <th>File</th>
+          <th>Status</th>
+          <th>Baseline Hash (v#)</th>
+          <th>Current Hash</th>
+          <th>Last Verified</th>
+          {% if can_access(Permission.APPROVE_BASELINES) %}<th>Baseline Action</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in files %}
+        <tr>
+          <td>
+            <div class="fw-semibold text-white">{{ f.file_name }}</div>
+            <div class="fg-mono text-secondary">{{ f.file_path }}</div>
+          </td>
+          <td>
+            <span class="badge bg-{{ 'success' if f.integrity_status == 'verified' else ('danger' if f.integrity_status in ['violation', 'missing'] else 'warning text-dark') }}">
+              {{ f.integrity_status }}
+            </span>
+          </td>
+          <td>
+            {% if f.baseline_hash %}
+            <span class="fg-hash-pill" title="{{ f.baseline_hash }}">{{ f.baseline_hash[:16] }}...</span>
+            <span class="text-secondary small">v{{ f.baseline_version }}</span>
+            {% else %}
+            <span class="text-secondary small">No baseline</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if f.current_hash %}
+            <span class="fg-hash-pill" title="{{ f.current_hash }}">{{ f.current_hash[:16] }}...</span>
+            {% else %}
+            <span class="text-secondary small">Unavailable</span>
+            {% endif %}
+          </td>
+          <td class="fg-mono text-secondary">{{ f.last_verified_at[:19] }}</td>
+          {% if can_access(Permission.APPROVE_BASELINES) %}
+          <td>
+            {% if f.integrity_status != 'missing' and f.integrity_status != 'verified' %}
+            <button class="btn btn-sm btn-outline-info btn-approve-baseline" data-file-id="{{ f.id }}">
+              Approve Baseline
+            </button>
+            {% elif f.integrity_status == 'verified' %}
+            <span class="text-success small"><i class="bi bi-check2-circle"></i> Trusted</span>
+            {% endif %}
+          </td>
+          {% endif %}
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center text-secondary py-4">No files tracked yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const verifyBtn = document.getElementById("btnVerifyAll");
+  if (verifyBtn) {
+    verifyBtn.addEventListener("click", async () => {
+      try {
+        await FileGuard.apiFetch("/api/integrity/verify", { method: "POST" });
+        window.location.reload();
+      } catch (err) {
+        FileGuard.showToast(err.message, "danger");
+      }
+    });
+  }
+
+  document.querySelectorAll(".btn-approve-baseline").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await FileGuard.apiFetch("/api/baselines/approve", {
+          method: "POST",
+          body: JSON.stringify({
+            file_id: Number(btn.dataset.fileId),
+            notes: "Approved via FileGuard Integrity Console",
+          }),
+        });
+        window.location.reload();
+      } catch (err) {
+        FileGuard.showToast(err.message, "danger");
+      }
+    });
+  });
+</script>
+{% endblock %}

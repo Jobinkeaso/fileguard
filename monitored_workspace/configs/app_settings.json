@@ -1,0 +1,6 @@
+{
+  "service": "FileGuard Sample Production Service",
+  "environment": "controlled-demo",
+  "auth_mode": "strict",
+  "tls_enabled": true
+}
